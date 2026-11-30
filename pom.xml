@@ -48,6 +48,7 @@
     <ktlint.version>1.8.0</ktlint.version>
     <spotbugs.version>4.9.4</spotbugs.version>
     <spotbugs-maven-plugin.version>4.9.4.2</spotbugs-maven-plugin.version>
+    <junit.version>5.14.4</junit.version>
     <junit.platform.version>1.14.4</junit.platform.version>
     <mockk.version>1.14.11</mockk.version>
   </properties>
@@ -234,6 +235,13 @@
         <groupId>org.junit.platform</groupId>
         <artifactId>junit-platform-engine</artifactId>
         <version>${junit.platform.version}</version>
+        <scope>test</scope>
+      </dependency>
+      <!-- Not declared in the modules. It comes in through kotest-runner-junit5-jvm. Keep it aligned with the JUnit Platform version. -->
+      <dependency>
+        <groupId>org.junit.jupiter</groupId>
+        <artifactId>junit-jupiter-api</artifactId>
+        <version>${junit.version}</version>
         <scope>test</scope>
       </dependency>
       <dependency>
