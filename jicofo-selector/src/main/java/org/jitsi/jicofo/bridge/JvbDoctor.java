@@ -140,32 +140,48 @@ public class JvbDoctor
 
     private static class PeriodicHealthCheckTask
     {
-        private Runnable innerTask;
+        private final Runnable innerTask;
 
         private final ScheduledFuture<?> future;
-        private Future<?> innerFuture;
-        private final Object lock = new Object();
+
+        /**
+         * The last health check that was submitted to the IO pool. Only the periodic task writes it.
+         */
+        private volatile Future<?> innerFuture;
 
         private PeriodicHealthCheckTask(Runnable task, long healthCheckInterval)
         {
             innerTask = task;
             future = TaskPools.getScheduledPool().scheduleWithFixedDelay(
-                () -> innerFuture = TaskPools.getIoPool().submit(runInner),
+                this::submitHealthCheck,
                 healthCheckInterval,
                 healthCheckInterval,
                 TimeUnit.MILLISECONDS);
         }
 
-        private final Runnable runInner = () -> {
-            synchronized (lock)
+        /**
+         * Starts a health check on the IO pool, unless the previous one is still in progress. A health check can take
+         * longer than the interval: when the bridge does not respond it waits for two reply timeouts and the retry
+         * delay. The periodic task only submits the health check, so its fixed delay does not wait for the health
+         * check to complete. Without this check each interval would add a thread to the IO pool.
+         */
+        private void submitHealthCheck()
+        {
+            Future<?> previous = innerFuture;
+            // A future that was cancelled is done, also while its thread still runs. Only cancel() cancels
+            // innerFuture, and it stops this periodic task first.
+            if (previous != null && !previous.isDone())
             {
-                innerTask.run();
+                return;
             }
-        };
+
+            innerFuture = TaskPools.getIoPool().submit(innerTask);
+        }
 
         private void cancel()
         {
             future.cancel(true);
+            Future<?> innerFuture = this.innerFuture;
             if (innerFuture != null)
             {
                 innerFuture.cancel(true);
