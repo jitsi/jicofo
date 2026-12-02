@@ -33,6 +33,9 @@ import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
 
 class JvbDoctorTest : ShouldSpec() {
     override fun isolationMode() = IsolationMode.InstancePerLeaf
@@ -48,14 +51,31 @@ class JvbDoctorTest : ShouldSpec() {
     /** Models one health check interval for a bridge. */
     private fun tick(bridgeIndex: Int = 0) = ticks[bridgeIndex].run()
 
+    /** The warnings that [JvbDoctor] logs about a health check that is still in progress. */
+    private val warnings = mutableListOf<LogRecord>()
+    private val julLogger = java.util.logging.Logger.getLogger(JvbDoctor::class.java.name)
+    private val logHandler = object : Handler() {
+        override fun publish(record: LogRecord) {
+            if (record.level == Level.WARNING && record.message.contains("still in progress")) {
+                warnings.add(record)
+            }
+        }
+        override fun flush() = Unit
+        override fun close() = Unit
+    }
+
     override suspend fun beforeAny(testCase: TestCase) = super.beforeAny(testCase).also {
         TaskPools.ioPool = ioPool
         TaskPools.scheduledPool = scheduledPool
+        // beforeAny runs for both the container and the leaf, so remove the handler first to not add it twice.
+        julLogger.removeHandler(logHandler)
+        julLogger.addHandler(logHandler)
     }
 
     override suspend fun afterAny(testCase: TestCase, result: TestResult) = super.afterAny(testCase, result).also {
         TaskPools.resetIoPool()
         TaskPools.resetScheduledPool()
+        julLogger.removeHandler(logHandler)
     }
 
     init {
@@ -86,6 +106,26 @@ class JvbDoctorTest : ShouldSpec() {
                 ioPool.queue.size shouldBe 1
                 ioPool.runAll()
                 verify(exactly = 2) { connection.isConnected }
+            }
+        }
+        context("When a health check stays in progress for many intervals") {
+            doctor.bridgeAdded(bridge)
+            tick()
+
+            should("log a warning once for each 10 intervals") {
+                repeat(9) { tick() }
+                warnings.size shouldBe 0
+                tick()
+                warnings.size shouldBe 1
+                repeat(10) { tick() }
+                warnings.size shouldBe 2
+            }
+            should("count the intervals of the next health check from zero") {
+                repeat(5) { tick() }
+                ioPool.runAll()
+                tick()
+                repeat(9) { tick() }
+                warnings.size shouldBe 0
             }
         }
         context("When each health check completes within the interval") {

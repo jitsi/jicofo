@@ -126,7 +126,7 @@ public class JvbDoctor
                 : new HealthCheckTask(bridge);
 
         PeriodicHealthCheckTask periodicTask
-            = new PeriodicHealthCheckTask(task, healthCheckInterval);
+            = new PeriodicHealthCheckTask(bridge, task, healthCheckInterval);
 
         tasks.put(bridge, periodicTask);
 
@@ -140,6 +140,14 @@ public class JvbDoctor
 
     private static class PeriodicHealthCheckTask
     {
+        /**
+         * The number of intervals after which a health check that is still in progress is logged as a warning. A
+         * health check for a bridge that does not respond takes about 3 intervals with the default configuration.
+         */
+        private static final int SKIPPED_INTERVALS_WARNING = 10;
+
+        private final Bridge bridge;
+
         private final Runnable innerTask;
 
         private final ScheduledFuture<?> future;
@@ -149,8 +157,15 @@ public class JvbDoctor
          */
         private volatile Future<?> innerFuture;
 
-        private PeriodicHealthCheckTask(Runnable task, long healthCheckInterval)
+        /**
+         * The number of intervals for which the last health check has been in progress. Only the periodic task uses
+         * it, and the scheduled pool does not run it concurrently, so it needs no synchronization.
+         */
+        private int skippedIntervals = 0;
+
+        private PeriodicHealthCheckTask(Bridge bridge, Runnable task, long healthCheckInterval)
         {
+            this.bridge = bridge;
             innerTask = task;
             future = TaskPools.getScheduledPool().scheduleWithFixedDelay(
                 this::submitHealthCheck,
@@ -168,23 +183,36 @@ public class JvbDoctor
         private void submitHealthCheck()
         {
             Future<?> previous = innerFuture;
-            // A future that was cancelled is done, also while its thread still runs. Only cancel() cancels
-            // innerFuture, and it stops this periodic task first.
+            // A future that was cancelled is done, also while its thread still runs, so a tick that runs during
+            // cancel() can submit one more health check. bridgeRemoved() removes the bridge from tasks before it
+            // calls cancel(), so that health check returns at taskInvalid().
             if (previous != null && !previous.isDone())
             {
+                skippedIntervals++;
+                // A health check that never completes stops the health checks for the bridge, so make it visible.
+                if (skippedIntervals % SKIPPED_INTERVALS_WARNING == 0)
+                {
+                    logger.warn(
+                        "Health check still in progress after " + skippedIntervals + " intervals for: " + bridge);
+                }
+                else if (logger.isDebugEnabled())
+                {
+                    logger.debug("Health check still in progress, not starting another one for: " + bridge);
+                }
                 return;
             }
 
+            skippedIntervals = 0;
             innerFuture = TaskPools.getIoPool().submit(innerTask);
         }
 
         private void cancel()
         {
             future.cancel(true);
-            Future<?> innerFuture = this.innerFuture;
-            if (innerFuture != null)
+            Future<?> current = innerFuture;
+            if (current != null)
             {
-                innerFuture.cancel(true);
+                current.cancel(true);
             }
         }
     }
