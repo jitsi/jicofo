@@ -126,7 +126,7 @@ public class JvbDoctor
                 : new HealthCheckTask(bridge);
 
         PeriodicHealthCheckTask periodicTask
-            = new PeriodicHealthCheckTask(task, healthCheckInterval);
+            = new PeriodicHealthCheckTask(bridge, task, healthCheckInterval);
 
         tasks.put(bridge, periodicTask);
 
@@ -140,35 +140,79 @@ public class JvbDoctor
 
     private static class PeriodicHealthCheckTask
     {
-        private Runnable innerTask;
+        /**
+         * The number of intervals after which a health check that is still in progress is logged as a warning. A
+         * health check for a bridge that does not respond takes about 3 intervals with the default configuration.
+         */
+        private static final int SKIPPED_INTERVALS_WARNING = 10;
+
+        private final Bridge bridge;
+
+        private final Runnable innerTask;
 
         private final ScheduledFuture<?> future;
-        private Future<?> innerFuture;
-        private final Object lock = new Object();
 
-        private PeriodicHealthCheckTask(Runnable task, long healthCheckInterval)
+        /**
+         * The last health check that was submitted to the IO pool. Only the periodic task writes it.
+         */
+        private volatile Future<?> innerFuture;
+
+        /**
+         * The number of intervals for which the last health check has been in progress. Only the periodic task uses
+         * it, and the scheduled pool does not run it concurrently, so it needs no synchronization.
+         */
+        private int skippedIntervals = 0;
+
+        private PeriodicHealthCheckTask(Bridge bridge, Runnable task, long healthCheckInterval)
         {
+            this.bridge = bridge;
             innerTask = task;
             future = TaskPools.getScheduledPool().scheduleWithFixedDelay(
-                () -> innerFuture = TaskPools.getIoPool().submit(runInner),
+                this::submitHealthCheck,
                 healthCheckInterval,
                 healthCheckInterval,
                 TimeUnit.MILLISECONDS);
         }
 
-        private final Runnable runInner = () -> {
-            synchronized (lock)
+        /**
+         * Starts a health check on the IO pool, unless the previous one is still in progress. A health check can take
+         * longer than the interval: when the bridge does not respond it waits for two reply timeouts and the retry
+         * delay. The periodic task only submits the health check, so its fixed delay does not wait for the health
+         * check to complete. Without this check each interval would add a thread to the IO pool.
+         */
+        private void submitHealthCheck()
+        {
+            Future<?> previous = innerFuture;
+            // A future that was cancelled is done, also while its thread still runs, so a tick that runs during
+            // cancel() can submit one more health check. bridgeRemoved() removes the bridge from tasks before it
+            // calls cancel(), so that health check returns at taskInvalid().
+            if (previous != null && !previous.isDone())
             {
-                innerTask.run();
+                skippedIntervals++;
+                // A health check that never completes stops the health checks for the bridge, so make it visible.
+                if (skippedIntervals % SKIPPED_INTERVALS_WARNING == 0)
+                {
+                    logger.warn(
+                        "Health check still in progress after " + skippedIntervals + " intervals for: " + bridge);
+                }
+                else if (logger.isDebugEnabled())
+                {
+                    logger.debug("Health check still in progress, not starting another one for: " + bridge);
+                }
+                return;
             }
-        };
+
+            skippedIntervals = 0;
+            innerFuture = TaskPools.getIoPool().submit(innerTask);
+        }
 
         private void cancel()
         {
             future.cancel(true);
-            if (innerFuture != null)
+            Future<?> current = innerFuture;
+            if (current != null)
             {
-                innerFuture.cancel(true);
+                current.cancel(true);
             }
         }
     }
