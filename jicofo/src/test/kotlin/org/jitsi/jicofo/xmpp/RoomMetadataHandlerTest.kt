@@ -63,12 +63,13 @@ class RoomMetadataHandlerTest : ShouldSpec() {
 
             process(
                 """
-                {"type":"room_metadata", "metadata": {"visitors": {"live": true}, "participantsSoftLimit": 50,
+                {"type":"room_metadata", "metadata": {"visitors": {"live": true, "byTokenOnly": true}, "participantsSoftLimit": 50,
                  "moderators": ["m1"]}}
                 """.trimIndent()
             )
 
             metadata.captured.metadata?.visitors?.live shouldBe true
+            metadata.captured.metadata?.visitors?.byTokenOnly shouldBe true
             metadata.captured.metadata?.participantsSoftLimit shouldBe 50
             metadata.captured.metadata?.moderators shouldBe listOf("m1")
         }

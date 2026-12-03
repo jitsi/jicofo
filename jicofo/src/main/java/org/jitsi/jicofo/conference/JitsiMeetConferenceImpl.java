@@ -2179,6 +2179,14 @@ public class JitsiMeetConferenceImpl
             return null;
         }
 
+        // Only the endpoints that ask to join as visitors go to a visitor node. The others join the main room, also
+        // when the soft limit is reached or the conference already uses visitor nodes.
+        if (chatRoom != null && chatRoom.getVisitorsByTokenOnly())
+        {
+            logger.debug("Visitors by token only, visitorRequested=" + visitorRequested);
+            return visitorRequested ? selectVisitorNode() : null;
+        }
+
         long participantCount = getUserParticipantCount();
         boolean visitorsAlreadyUsed;
         synchronized (visitorChatRooms)

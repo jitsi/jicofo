@@ -223,6 +223,14 @@ class ChatRoomImpl(
             }
         }
 
+    override var visitorsByTokenOnly: Boolean = false
+        private set(value) {
+            if (value != field) {
+                logger.info("VisitorsByTokenOnly is now: $value")
+                field = value
+            }
+        }
+
     override var participantsSoftLimit: Int? = null
         private set(value) {
             if (value != field) {
@@ -332,6 +340,7 @@ class ChatRoomImpl(
             set<ArrayNode>("moderators", jsonMapper.valueToTree(moderators))
             put("visitors_enabled", visitorsEnabled?.toString() ?: "null")
             put("visitors_live", visitorsLive)
+            put("visitors_by_token_only", visitorsByTokenOnly)
             put("async_transcription", asyncTranscription)
             set<ObjectNode>(
                 "av_moderation",
@@ -463,6 +472,7 @@ class ChatRoomImpl(
         logger.info("Setting room metadata: $roomMetadata")
         lobbyEnabled = roomMetadata.metadata?.lobbyEnabled == true
         visitorsLive = roomMetadata.metadata?.visitors?.live == true
+        visitorsByTokenOnly = roomMetadata.metadata?.visitors?.byTokenOnly == true
         moderators = roomMetadata.metadata?.moderators ?: emptyList()
         participants = roomMetadata.metadata?.participants
         // We read these fields from both the config form (for backwards compatibility) and the room metadata. Only

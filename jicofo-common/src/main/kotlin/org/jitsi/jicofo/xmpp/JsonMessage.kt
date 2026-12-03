@@ -103,6 +103,11 @@ data class RoomMetadata(val metadata: Metadata?) : JsonMessage(TYPE) {
         data class Visitors(
             val live: Boolean?,
             /**
+             * When true, only the endpoints that ask to join as visitors (e.g. with the visitor role in the token) are
+             * redirected to a visitor node. The others join the main room, also after the soft limit is reached.
+             */
+            val byTokenOnly: Boolean? = null,
+            /**
              * The languages the visitors want transcriptions translated into, as a comma-separated list, or an empty
              * string when they want none.
              *
