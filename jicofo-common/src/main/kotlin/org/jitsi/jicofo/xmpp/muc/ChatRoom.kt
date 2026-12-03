@@ -62,6 +62,12 @@ interface ChatRoom {
     /** Whether the visitorsLive flag is enabled for the room. Read from the MUC config form. */
     val visitorsLive: Boolean
 
+    /**
+     * Whether only the endpoints that ask to join as visitors are redirected to a visitor node. When true, the soft
+     * limit does not redirect anybody. Read from room metadata.
+     */
+    val visitorsByTokenOnly: Boolean
+
     /** The number of participants in the room after which new endpoints should be redirected to visitors.
      *  Read from the MUC config form. */
     val participantsSoftLimit: Int?

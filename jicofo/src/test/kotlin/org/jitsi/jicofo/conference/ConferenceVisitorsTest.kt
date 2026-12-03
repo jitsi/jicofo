@@ -156,6 +156,28 @@ class ConferenceVisitorsTest : ShouldSpec() {
                     }
                 }
 
+                context("When the soft limit is reached") {
+                    should("redirect an endpoint that did not ask to be a visitor") {
+                        conference.redirectVisitor(false, null, null) shouldBe "v1"
+                    }
+                }
+
+                context("With visitors by token only") {
+                    every { harness.chatRoom.chatRoom.visitorsByTokenOnly } returns true
+
+                    should("not redirect an endpoint that did not ask to be a visitor") {
+                        conference.redirectVisitor(false, null, null) shouldBe null
+                        harness.connectedVnodes().shouldBeEmpty()
+                    }
+                    should("redirect an endpoint that asked to be a visitor") {
+                        conference.redirectVisitor(true, null, null) shouldBe "v1"
+                    }
+                    should("not redirect an endpoint that did not ask, when the conference already uses visitors") {
+                        conference.redirectVisitor(true, null, null) shouldBe "v1"
+                        conference.redirectVisitor(false, null, null) shouldBe null
+                    }
+                }
+
                 context("When joining the visitor room fails") {
                     every { visitorRoom.chatRoom.join() } throws Exception("Failed to join")
                     shouldThrow<Exception> { conference.redirectVisitor(true, null, null) }
