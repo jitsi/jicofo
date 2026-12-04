@@ -33,6 +33,16 @@ class ConferenceConfigTest : ShouldSpec() {
                 }
             }
         }
+        context("shared-document.use-random-name") {
+            context("By default") {
+                ConferenceConfig.config.useRandomSharedDocumentName shouldBe true
+            }
+            context("When disabled") {
+                withNewConfig("jicofo.conference.shared-document.use-random-name = false") {
+                    ConferenceConfig.config.useRandomSharedDocumentName shouldBe false
+                }
+            }
+        }
         context("source-signaling-delays") {
             context("With no delay configured") {
                 for (i in 0..100) {
