@@ -29,6 +29,8 @@ import org.jitsi.jicofo.jigasi.JigasiDetector
 import org.jitsi.jicofo.metrics.JicofoMetricsContainer
 import org.jitsi.jicofo.xmpp.jingle.JingleIqRequestHandler
 import org.jitsi.utils.logging2.createLogger
+import org.jivesoftware.smack.roster.Roster
+import org.jivesoftware.smack.roster.SubscribeListener.SubscribeAnswer
 
 class XmppServices(
     conferenceStore: ConferenceStore,
@@ -40,6 +42,12 @@ class XmppServices(
     private val logger = createLogger()
 
     val clientConnection: XmppProvider = XmppProvider(XmppConfig.client, logger).apply {
+        // The proxy needs our presence to route conference IQs, including during initial provisioning.
+        XmppConfig.client.clientProxy?.let { proxy ->
+            Roster.getInstanceFor(xmppConnection).addSubscribeListener { from, _ ->
+                if (from == proxy) SubscribeAnswer.Approve else SubscribeAnswer.Deny
+            }
+        }
         start()
     }
 
