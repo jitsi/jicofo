@@ -64,6 +64,44 @@ class RedactedXmlTest : ShouldSpec({
         iq.toRedactedXml() shouldBe iq.toXML().toString()
     }
 
+    context("Jibri stream keys and upload credentials") {
+        listOf("'" to "&apos;", "\"" to "&quot;").forEach { (quote, escapedQuote) ->
+            should("redact attribute values delimited by $quote") {
+                val xml = """
+                    <jibri xmlns="http://jitsi.org/protocol/jibri" action="start" session_id="session-1"
+                      streamid = ${quote}rtmp://example.com/live/stream-key$quote
+                      app_data = ${quote}first line
+                      ${escapedQuote}second-line-token$escapedQuote$quote/>
+                """.trimIndent()
+                val result = redactXml(xml)
+
+                result shouldNotContain "rtmp://"
+                result shouldNotContain "stream-key"
+                result shouldNotContain "first line"
+                result shouldNotContain "second-line-token"
+                result shouldContain "streamid=\"[redacted]\""
+                result shouldContain "app_data=\"[redacted]\""
+                result shouldContain "action=\"start\""
+                result shouldContain "session_id=\"session-1\""
+            }
+        }
+
+        should("redact a single credential in an embedded element") {
+            val result = redactXml("""<iq><jibri app_data="test-upload-token" streamid_hint="keep"/></iq>""")
+
+            result shouldContain "app_data=\"[redacted]\""
+            result shouldContain "streamid_hint=\"keep\""
+            result shouldNotContain "test-upload-token"
+        }
+
+        should("return a placeholder for malformed Jibri XML") {
+            val result = redactXml("""<jibri streamid="test-stream-key" """, "iq id1")
+
+            result shouldStartWith "[iq id1 could not be redacted: "
+            result shouldNotContain "test-stream-key"
+        }
+    }
+
     should("redact a conference request's token") {
         val iq = ConferenceIq().apply {
             room = JidCreate.entityBareFrom("room@conference.example.com")

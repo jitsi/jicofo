@@ -18,11 +18,13 @@ package org.jitsi.jicofo.jibri
 import io.kotest.core.spec.IsolationMode
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import org.jitsi.jicofo.conference.JitsiMeetConferenceImpl
 import org.jitsi.jicofo.xmpp.IqRequest
 import org.jitsi.jicofo.xmpp.muc.MemberRole
+import org.jitsi.jicofo.xmpp.toRedactedXml
 import org.jitsi.utils.logging2.LoggerImpl
 import org.jitsi.utils.time.FakeClock
 import org.jitsi.xmpp.extensions.jibri.JibriIq
@@ -119,6 +121,23 @@ class BaseJibriRateLimitTest : ShouldSpec({
         stanza?.error?.condition shouldBe StanzaError.Condition.policy_violation
         stanza?.error?.type shouldBe StanzaError.Type.WAIT
         stanza?.let { firstErrorChildName(it) } shouldBe "policy-violation"
+    }
+
+    should("return bad-request for an undefined action without copying credentials into the error text") {
+        val iq = JibriIq().apply {
+            type = IQ.Type.set
+            from = memberJid
+            action = JibriIq.Action.UNDEFINED
+            streamId = "test-stream-key"
+            appData = "test-upload-token"
+        }
+        jibri.handleJibriRequest(IqRequest(iq, connection))
+
+        val reply = sentStanzas.single()
+        reply.error.condition shouldBe StanzaError.Condition.bad_request
+        val logged = reply.toRedactedXml()
+        logged shouldNotContain "test-stream-key"
+        logged shouldNotContain "test-upload-token"
     }
 
     context("A conference which repeats start requests") {

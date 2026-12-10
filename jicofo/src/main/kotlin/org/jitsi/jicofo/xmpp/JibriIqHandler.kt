@@ -65,7 +65,7 @@ class JibriIqHandler(
         }
 
         // No conference accepted the request.
-        logger.warn("Jibri IQ not accepted by any conference: ${request.iq.toXML()}")
+        logger.warn("Jibri IQ not accepted by any conference: ${request.iq.toRedactedXml()}")
         if (!hasJibriDetector()) {
             logger.warn("No jibri detectors configured.")
         }

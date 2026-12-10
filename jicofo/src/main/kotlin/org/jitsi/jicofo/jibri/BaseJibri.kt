@@ -28,6 +28,7 @@ import org.jitsi.jicofo.xmpp.IqProcessingResult.NotProcessed
 import org.jitsi.jicofo.xmpp.IqProcessingResult.RejectedWithError
 import org.jitsi.jicofo.xmpp.IqRequest
 import org.jitsi.jicofo.xmpp.muc.hasModeratorRights
+import org.jitsi.jicofo.xmpp.toRedactedXml
 import org.jitsi.jicofo.xmpp.tryToSendStanza
 import org.jitsi.tracing.TracingGlobal
 import org.jitsi.utils.RateLimit
@@ -71,7 +72,7 @@ abstract class BaseJibri internal constructor(
     )
 
     fun handleJibriRequest(request: JibriRequest): IqProcessingResult = if (accept(request.iq)) {
-        logger.info("Accepted jibri request: ${request.iq.toXML()}")
+        logger.info("Accepted jibri request: ${request.iq.toRedactedXml()}")
         // Handle the request in the room's queue. This keeps the request from racing with e.g., member presence.
         val chatRoom = conference.chatRoom ?: run {
             logger.warn("No chat room found for conference ${conference.roomName}")
@@ -167,7 +168,7 @@ abstract class BaseJibri internal constructor(
      * @return the IQ to be sent back as a response ('result' or 'error').
      */
     private fun doHandleIQRequest(iq: JibriIq): IQ {
-        logger.debug { "Jibri request. IQ: ${iq.toXML()}" }
+        logger.debug { "Jibri request. IQ: ${iq.toRedactedXml()}" }
 
         // Coming from a Jibri instance.
         val session = getJibriSessionForMeetIq(iq)
@@ -216,7 +217,7 @@ abstract class BaseJibri internal constructor(
 
             Action.STOP -> when (session) {
                 null -> {
-                    logger.warn("Rejecting STOP request for an unknown session.: ${iq.toXML()}")
+                    logger.warn("Rejecting STOP request for an unknown session.: ${iq.toRedactedXml()}")
                     error(iq, StanzaError.Condition.item_not_found, "Unknown session")
                 }
 
@@ -227,7 +228,7 @@ abstract class BaseJibri internal constructor(
             }
 
             Action.UNDEFINED, null -> {
-                return error(iq, StanzaError.Condition.bad_request, "undefined action ${iq.toXML()}")
+                return error(iq, StanzaError.Condition.bad_request, "undefined action")
             }
         }
     }

@@ -20,14 +20,43 @@ package org.jitsi.impl.protocol.xmpp.log
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
+import io.mockk.mockk
+import org.jitsi.jicofo.util.captureLogs
 import org.jitsi.jicofo.xmpp.toRedactedXml
 import org.jitsi.xmpp.extensions.colibri2.ConferenceModifyIQ
 import org.jitsi.xmpp.extensions.colibri2.Connect
+import org.jitsi.xmpp.extensions.jibri.JibriIq
 import org.jitsi.xmpp.extensions.jitsimeet.ConferenceIq
 import org.jxmpp.jid.impl.JidCreate
 import java.net.URI
+import java.util.logging.Logger
 
 class PacketDebuggerTest : ShouldSpec({
+    should("redact Jibri credentials in both received and sent packets") {
+        val debugger = PacketDebugger(mockk(relaxed = true), "test")
+        val iq = JibriIq().apply {
+            action = JibriIq.Action.START
+            sessionId = "session-1"
+            streamId = "rtmp://example.com/live/secret-stream-key"
+            appData = """{"upload_credentials":{"token":"secret-token's"}}"""
+        }
+
+        val log = captureLogs(Logger.getLogger(PacketDebugger::class.java.name)) {
+            debugger.onIncomingStreamElement(iq)
+            debugger.onOutgoingStreamElement(iq)
+        }
+        for (prefix in listOf("RCV PKT", "SENT PKT")) {
+            val packet = log.lineSequence().single { it.contains("$prefix (test)") }
+            packet shouldContain "action=\"start\""
+            packet shouldContain "session_id=\"session-1\""
+            packet shouldContain "streamid=\"[redacted]\""
+            packet shouldContain "app_data=\"[redacted]\""
+        }
+        log shouldNotContain "secret-stream-key"
+        log shouldNotContain "upload_credentials"
+        log shouldNotContain "secret-token"
+    }
+
     should("redact the token attribute of a logged ConferenceIq, as done by PacketDebugger") {
         val token = "eyJhbGciOiJIUzI1NiJ9.super-secret-jwt"
         val iq = ConferenceIq().apply {
