@@ -36,6 +36,7 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
 
 import static org.apache.commons.lang3.StringUtils.*;
+import static org.jitsi.jicofo.xmpp.RedactedXmlKt.toRedactedXml;
 
 /**
  * Class holds the information about Jibri session. It can be either live
@@ -414,7 +415,7 @@ public class JibriSession
             );
         }
 
-        logger.info("Sending stop IQ (fire-and-forget): " + stopRequest.toXML());
+        logger.info("Sending stop IQ (fire-and-forget): " + toRedactedXml(stopRequest));
 
         try
         {
@@ -481,7 +482,7 @@ public class JibriSession
         JibriIq.Status status = iq.getStatus();
         if (!JibriIq.Status.UNDEFINED.equals(status))
         {
-            logger.info("Updating status from JIBRI: " + iq.toXML() + " for " + roomName);
+            logger.info("Updating status from JIBRI: " + toRedactedXml(iq) + " for " + roomName);
 
             handleJibriStatusUpdate(iq.getFrom(), status, iq.getFailureReason(), iq.getShouldRetry());
         }
@@ -550,9 +551,7 @@ public class JibriSession
         currentJibriJid = jibriJid;
         logger.info(
             "Starting Jibri " + jibriJid
-                + (isSIP
-                    ? ("for SIP address: " + sipAddress)
-                    : (" for stream ID: " + streamID))
+                + (isSIP ? " for SIP address: " + sipAddress : "")
                 + " in room: " + roomName);
 
         final JibriIq startIq = new JibriIq();
@@ -561,8 +560,6 @@ public class JibriSession
         startIq.setType(IQ.Type.set);
         startIq.setAction(JibriIq.Action.START);
         startIq.setSessionId(sessionId);
-        logger.debug(
-            "Passing on jibri application data: " + this.applicationData);
         startIq.setAppData(this.applicationData);
         if (streamID != null)
         {
@@ -646,7 +643,7 @@ public class JibriSession
         }
         if (!(reply instanceof JibriIq))
         {
-            logger.error("Unexpected response to start request: " + reply.toXML());
+            logger.error("Unexpected response to start request: " + toRedactedXml(reply));
 
             throw new StartException.UnexpectedResponse();
         }
@@ -668,13 +665,13 @@ public class JibriSession
         if (isNotRetryableFailureResponse(jibriIq))
         {
             logger.info("Jibri " + jibriIq.getFrom()
-                + " rejected the request and signaled that we should not retry: " + jibriIq.toXML());
+                + " rejected the request and signaled that we should not retry: " + toRedactedXml(jibriIq));
             throw new StartException.NotRetryable("Jibri rejected the request");
         }
         if (!isPendingResponse(jibriIq))
         {
             logger.error(
-                "Unexpected status received in response to the start IQ: " + jibriIq.toXML());
+                "Unexpected status received in response to the start IQ: " + toRedactedXml(jibriIq));
 
             throw new StartException.UnexpectedResponse();
         }

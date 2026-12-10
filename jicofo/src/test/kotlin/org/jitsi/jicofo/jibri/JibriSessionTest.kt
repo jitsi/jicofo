@@ -23,11 +23,14 @@ import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.verify
+import org.jitsi.jicofo.util.captureLogs
 import org.jitsi.jicofo.xmpp.RoomMetadata
 import org.jitsi.jicofo.xmpp.sendIqAndGetResponse
 import org.jitsi.utils.logging2.Logger
@@ -39,6 +42,7 @@ import org.jivesoftware.smack.AbstractXMPPConnection
 import org.jivesoftware.smack.packet.IQ
 import org.jivesoftware.smack.packet.StanzaError
 import org.jxmpp.jid.impl.JidCreate
+import java.util.logging.Logger as JulLogger
 
 class JibriSessionTest : ShouldSpec({
     isolationMode = IsolationMode.InstancePerLeaf
@@ -66,6 +70,9 @@ class JibriSessionTest : ShouldSpec({
     }
     val logger: Logger = LoggerImpl("JibriSessionTest")
 
+    val streamUrl = "rtmp://example.com/live/test-stream-key"
+    val uploadData = """{"upload_credentials":{"token":"test-upload-token"}}"""
+
     fun createSession(recordingParams: RoomMetadata.Metadata.RecordingParams? = null) = JibriSession(
         stateListener,
         roomName,
@@ -78,10 +85,10 @@ class JibriSessionTest : ShouldSpec({
         // sipAddress
         null,
         "displayName",
-        "streamID",
+        streamUrl,
         "youTubeBroadcastId",
         "sessionId",
-        "applicationData",
+        uploadData,
         true,
         recordingParams,
         logger
@@ -183,10 +190,25 @@ class JibriSessionTest : ShouldSpec({
                 from = iq.captured.to
                 to = iq.captured.from
                 status = JibriIq.Status.PENDING
+                appData = "test-response-token"
             }
         }
         fun startedRequest() = iq.captured as JibriIq
 
+        should("send the stream key and upload credentials to Jibri without logging them") {
+            val sessionLogger = JulLogger.getLogger(JibriSession::class.java.name)
+            val log = captureLogs(sessionLogger) { jibriSession.start() }
+
+            startedRequest().streamId shouldBe streamUrl
+            startedRequest().appData shouldBe uploadData
+            log shouldContain "Starting Jibri"
+            log shouldContain "Updating status from JIBRI"
+            log shouldNotContain "rtmp://"
+            log shouldNotContain "test-stream-key"
+            log shouldNotContain "upload_credentials"
+            log shouldNotContain "test-upload-token"
+            log shouldNotContain "test-response-token"
+        }
         should("pass on the recording parameters of the room") {
             createSession(RoomMetadata.Metadata.RecordingParams("1280x720", 2, 3)).start()
 

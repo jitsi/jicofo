@@ -19,13 +19,42 @@ package org.jitsi.jicofo.xmpp
 
 import io.kotest.core.spec.style.ShouldSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.mockk.every
+import io.mockk.mockk
+import org.jitsi.jicofo.util.captureLogs
+import org.jitsi.xmpp.extensions.jibri.JibriIq
+import org.jivesoftware.smack.SmackException
+import org.jivesoftware.smack.XMPPConnection
 import org.jivesoftware.smack.XMPPException
 import org.jivesoftware.smack.packet.Presence
 import org.jivesoftware.smack.packet.StanzaBuilder
 import org.jivesoftware.smack.packet.StanzaError
+import java.util.logging.Logger
 
 class UtilTest : ShouldSpec() {
     init {
+        context("tryToSendStanza") {
+            listOf(
+                SmackException.NotConnectedException() to "No connection - unable to send packet",
+                InterruptedException() to "Failed to send packet"
+            ).forEach { (failure, message) ->
+                should("redact a failed send when it throws ${failure.javaClass.simpleName}") {
+                    val iq = JibriIq().apply { appData = "test-upload-token" }
+                    val connection = mockk<XMPPConnection> {
+                        every { sendStanza(iq) } throws failure
+                    }
+
+                    val logger = Logger.getLogger("org.jitsi.jicofo.xmpp.Util")
+                    val log = captureLogs(logger) { connection.tryToSendStanza(iq) }
+
+                    log shouldContain message
+                    log shouldContain "app_data=\"[redacted]\""
+                    log shouldNotContain "test-upload-token"
+                }
+            }
+        }
         context("findStanzaError") {
             val stanzaError = StanzaError.getBuilder(StanzaError.Condition.resource_constraint).build()
             val xmppError = XMPPException.XMPPErrorException(

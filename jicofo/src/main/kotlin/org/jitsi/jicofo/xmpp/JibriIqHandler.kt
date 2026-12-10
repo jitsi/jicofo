@@ -19,7 +19,6 @@ package org.jitsi.jicofo.xmpp
 
 import org.jitsi.jicofo.ConferenceStore
 import org.jitsi.jicofo.jibri.BaseJibri
-import org.jitsi.jicofo.jibri.toXmlForLog
 import org.jitsi.jicofo.xmpp.IqProcessingResult.AcceptedWithNoResponse
 import org.jitsi.jicofo.xmpp.IqProcessingResult.AcceptedWithResponse
 import org.jitsi.jicofo.xmpp.IqProcessingResult.RejectedWithError
@@ -66,7 +65,7 @@ class JibriIqHandler(
         }
 
         // No conference accepted the request.
-        logger.warn("Jibri IQ not accepted by any conference: ${request.iq.toXmlForLog()}")
+        logger.warn("Jibri IQ not accepted by any conference: ${request.iq.toRedactedXml()}")
         if (!hasJibriDetector()) {
             logger.warn("No jibri detectors configured.")
         }

@@ -20,18 +20,44 @@ package org.jitsi.jicofo.xmpp
 import org.jitsi.xmpp.util.RedactColibri
 import org.jivesoftware.smack.packet.Stanza
 import org.jivesoftware.smack.packet.TopLevelStreamElement
+import java.io.StringReader
+import java.io.StringWriter
+import javax.xml.XMLConstants
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.stream.StreamResult
+import javax.xml.transform.stream.StreamSource
+
+private val jibriCredentialAttribute = Regex("""\s(?:streamid|app_data)\s*=""")
+
+private val jibriCredentials by lazy {
+    val stylesheet = """
+        <xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+          <xsl:output method="xml" omit-xml-declaration="yes"/>
+          <xsl:template match="@*|node()">
+            <xsl:copy><xsl:apply-templates select="@*|node()"/></xsl:copy>
+          </xsl:template>
+          <xsl:template match="@streamid|@app_data">
+            <xsl:attribute name="{name()}">[redacted]</xsl:attribute>
+          </xsl:template>
+        </xsl:stylesheet>
+    """.trimIndent()
+    TransformerFactory.newInstance().apply {
+        setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "")
+        setAttribute(XMLConstants.ACCESS_EXTERNAL_STYLESHEET, "")
+    }.newTemplates(StreamSource(StringReader(stylesheet)))
+}
 
 /**
- * The element as XML for a log line, with colibri connect header values and conference tokens redacted. Never
- * throws, so that logging a stanza cannot change what the caller does: a placeholder names the stanza instead.
+ * The element as XML for logging, with Colibri header values, conference tokens, Jibri stream keys and upload
+ * credentials redacted. If a redaction fails, the log contains a placeholder identifying the stanza.
  */
 fun TopLevelStreamElement.toRedactedXml(): String =
     redactXml(toXML().toString(), (this as? Stanza)?.let { "${it.elementName} ${it.stanzaId}" } ?: elementName)
 
 /**
- * [xml] with colibri connect header values and conference tokens redacted. Each transform runs only when the XML
- * has what it redacts; the transforms parse the XML, so an element Smack serialized with a character XML does not
- * allow fails, and [label] stands in for it then, never the XML itself.
+ * [xml] with sensitive attributes redacted. Each XML transform runs only when its input contains the relevant
+ * attributes or elements. If the XML cannot be transformed, [label] identifies it in the placeholder.
  */
 fun redactXml(xml: String, label: String = "stanza"): String = try {
     var redacted = xml
@@ -40,6 +66,11 @@ fun redactXml(xml: String, label: String = "stanza"): String = try {
     }
     if (redacted.contains("token=")) {
         redacted = RedactColibri.redactToken(redacted)
+    }
+    if (jibriCredentialAttribute.containsMatchIn(redacted)) {
+        val writer = StringWriter()
+        jibriCredentials.newTransformer().transform(StreamSource(StringReader(redacted)), StreamResult(writer))
+        redacted = writer.toString()
     }
     redacted
 } catch (e: Exception) {

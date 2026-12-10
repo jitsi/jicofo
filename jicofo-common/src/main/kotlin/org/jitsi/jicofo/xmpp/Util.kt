@@ -65,9 +65,9 @@ fun parseJidFromClientProxyJid(
 fun XMPPConnection.tryToSendStanza(stanza: Stanza) = try {
     sendStanza(stanza)
 } catch (e: SmackException.NotConnectedException) {
-    logger.error("No connection - unable to send packet: ${stanza.toXML()}", e)
+    logger.error("No connection - unable to send packet: ${stanza.toRedactedXml()}", e)
 } catch (e: InterruptedException) {
-    logger.error("Failed to send packet: ${stanza.toXML()}", e)
+    logger.error("Failed to send packet: ${stanza.toRedactedXml()}", e)
 }
 
 @Throws(SmackException.NotConnectedException::class)
