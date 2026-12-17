@@ -86,9 +86,16 @@ interface ChatRoomMember {
 
     /**
      * The list of features advertised as XMPP capabilities. Note that although the features are cached (XEP-0115),
-     * the first time [features] is accessed it may block waiting for a disco#info response!
+     * the first time [features] is accessed it may block waiting for a disco#info response! Do not access it while
+     * holding a lock unless [featuresReady] is true.
      */
     val features: Set<Features>
+
+    /**
+     * Whether the feature discovery for this member has completed (successfully or not), i.e. whether [features] can
+     * be accessed without blocking. Reading this does not start the discovery and never blocks.
+     */
+    val featuresReady: Boolean
 
     /**
      * Whether [features] were actually discovered. When this is false [features] is just an assumed default set, and

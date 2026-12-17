@@ -188,7 +188,8 @@ class Colibri2Session(
         }
 
         if (transport != null) {
-            endpoint.setTransport(Transport.getBuilder().setIceUdpExtension(transport).build())
+            // Send only the transport elements that jicofo knows (attributes, candidates, DTLS fingerprints, rtcp-mux).
+            endpoint.setTransport(Transport.getBuilder().setIceUdpExtension(transport.copyForBridge()).build())
         }
 
         if (sources != null) {
