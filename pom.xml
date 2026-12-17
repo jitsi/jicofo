@@ -43,8 +43,8 @@
     <kotest.version>5.9.1</kotest.version>
     <slf4j.version>2.0.18</slf4j.version>
     <jackson.version>2.21.9</jackson.version>
-    <jitsi.utils.version>1.0-157-g01961f9</jitsi.utils.version>
-    <jicoco.version>1.1-190-ge52cce5</jicoco.version>
+    <jitsi.utils.version>1.0-163-g5babc2c</jitsi.utils.version>
+    <jicoco.version>1.1-193-g9b9afd2</jicoco.version>
     <ktlint.version>1.8.0</ktlint.version>
     <spotbugs.version>4.9.4</spotbugs.version>
     <spotbugs-maven-plugin.version>4.9.4.2</spotbugs-maven-plugin.version>
@@ -171,7 +171,7 @@
       <dependency>
         <groupId>${project.groupId}</groupId>
         <artifactId>jitsi-metaconfig</artifactId>
-        <version>1.0-18-ge06bc45</version>
+        <version>1.0-21-g17e5b36</version>
       </dependency>
       <dependency>
         <groupId>${project.groupId}</groupId>
@@ -181,7 +181,7 @@
       <dependency>
         <groupId>${project.groupId}</groupId>
         <artifactId>jitsi-xmpp-extensions</artifactId>
-        <version>1.0-128-g1223d2e</version>
+        <version>1.0-136-g1a3ea16</version>
       </dependency>
       <!-- Use the same version in all modules. Without this, jicoco-config and ktor bring different versions. -->
       <dependency>
