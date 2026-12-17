@@ -73,6 +73,7 @@ class MockChatRoom(
             every { occupantJid } returns occupant
             every { chatRoom } returns this@MockChatRoom.chatRoom
             every { features } returns Features.defaultFeatures
+            every { featuresReady } returns true
             every { isJibri } returns jibri
             every { isJigasi } returns jigasi
             every { debugState } returns JsonNodeFactory.instance.objectNode()

@@ -22,12 +22,16 @@ import org.jitsi.jicofo.conference.source.ConferenceSourceMap
 import org.jitsi.jicofo.conference.source.EndpointSourceSet
 import org.jitsi.jicofo.conference.source.Source
 import org.jitsi.jicofo.conference.source.SsrcGroup
+import org.jitsi.xmpp.extensions.AbstractPacketExtension
 import org.jitsi.xmpp.extensions.colibri2.Capability
 import org.jitsi.xmpp.extensions.colibri2.Colibri2Endpoint
 import org.jitsi.xmpp.extensions.colibri2.ConferenceModifiedIQ
 import org.jitsi.xmpp.extensions.colibri2.MediaSource
 import org.jitsi.xmpp.extensions.colibri2.Sources
 import org.jitsi.xmpp.extensions.colibri2.Transport
+import org.jitsi.xmpp.extensions.jingle.CandidatePacketExtension
+import org.jitsi.xmpp.extensions.jingle.DtlsFingerprintPacketExtension
+import org.jitsi.xmpp.extensions.jingle.IceRtcpmuxPacketExtension
 import org.jitsi.xmpp.extensions.jingle.IceUdpTransportPacketExtension
 import org.jivesoftware.smack.AbstractXMPPConnection
 import org.jivesoftware.smack.packet.IQ
@@ -143,6 +147,26 @@ internal fun AbstractXMPPConnection.sendIqAndHandleResponseAsync(iq: IQ, block: 
             stanzaCollector.cancel()
         }
     }
+}
+
+/**
+ * Returns a copy of a transport that a participant signaled, with only the elements that jicofo knows and forwards to
+ * the bridge: the attributes of the transport, the candidates, the DTLS fingerprints and `rtcp-mux`. The copy has no
+ * other children, and its candidates and fingerprints have none.
+ *
+ * The XML parser fills a transport (and its children) with the objects of every provider that is registered for the
+ * name and the namespace of a child element, including providers that jicofo does not use. The copy has only the
+ * objects that jicofo knows.
+ */
+internal fun IceUdpTransportPacketExtension.copyForBridge(): IceUdpTransportPacketExtension {
+    val copy = AbstractPacketExtension.clone(this)
+    // Keep the order of the children, the bridge gets the same XML as before for a transport with known children.
+    childExtensions.forEach {
+        if (it is CandidatePacketExtension || it is DtlsFingerprintPacketExtension || it is IceRtcpmuxPacketExtension) {
+            copy.addChildExtension(AbstractPacketExtension.clone(it as AbstractPacketExtension))
+        }
+    }
+    return copy
 }
 
 /**

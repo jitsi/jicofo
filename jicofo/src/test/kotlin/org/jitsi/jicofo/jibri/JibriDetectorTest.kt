@@ -150,6 +150,7 @@ class JibriChatRoomMember(
     override val statsId: String? get() = TODO("Not yet implemented")
     override val videoCodecs: List<String>? get() = TODO("Not yet implemented")
     override val features: Set<Features> get() = TODO("Not yet implemented")
+    override val featuresReady: Boolean get() = TODO("Not yet implemented")
     override val featuresDiscovered: Boolean get() = TODO("Not yet implemented")
     override val debugState: ObjectNode get() = TODO("Not yet implemented")
 

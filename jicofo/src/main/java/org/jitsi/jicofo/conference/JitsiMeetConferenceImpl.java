@@ -946,11 +946,19 @@ public class JitsiMeetConferenceImpl
         }
     }
 
+    /**
+     * Invites the members of the main room and the visitors whose features are already discovered.
+     *
+     * This is called with {@link #participantLock} held, so it must not wait for the feature discovery of a member.
+     * A member whose feature discovery has not completed is skipped. It is invited from its own
+     * {@link #onMemberJoined(ChatRoomMember)}, which runs on a separate thread and waits for the discovery before it
+     * acquires the lock.
+     */
     private void inviteAllChatMembers()
     {
         for (final ChatRoomMember member : chatRoom.getMembers())
         {
-            inviteChatMember(member);
+            inviteChatMemberIfReady(member);
         }
         for (final ChatRoom visitorChatRoom: visitorChatRooms.values())
         {
@@ -958,9 +966,21 @@ public class JitsiMeetConferenceImpl
             {
                 if (member.getRole() == MemberRole.VISITOR)
                 {
-                    inviteChatMember(member);
+                    inviteChatMemberIfReady(member);
                 }
             }
+        }
+    }
+
+    private void inviteChatMemberIfReady(ChatRoomMember member)
+    {
+        if (member.getFeaturesReady())
+        {
+            inviteChatMember(member);
+        }
+        else
+        {
+            logger.info("Not inviting " + member.getName() + " yet, feature discovery has not completed.");
         }
     }
 
@@ -969,7 +989,8 @@ public class JitsiMeetConferenceImpl
      * {@link Participant} instance corresponding to the {@link ChatRoomMember}.
      * established and videobridge channels being allocated.
      *
-     * @param chatRoomMember the chat member to be invited into the conference.
+     * @param chatRoomMember the chat member to be invited into the conference. Its features must be discovered already
+     * (see {@link ChatRoomMember#getFeaturesReady()}), because they are read with {@link #participantLock} held.
      */
     private void inviteChatMember(ChatRoomMember chatRoomMember)
     {
@@ -981,10 +1002,7 @@ public class JitsiMeetConferenceImpl
                 return;
             }
 
-            // Discover the supported features early, so that any code that depends on the Participant's features works
-            // with the correct values. Note that this operation will block waiting for a disco#info response when
-            // the hash is not cached. In practice this should happen rarely (once for each unique set of features),
-            // and when it does happen we only block the Smack thread processing presence *for this conference/MUC*.
+            // This does not block, because the callers make sure that the features are discovered.
             Set<Features> features = chatRoomMember.getFeatures();
 
             // An endpoint which does not advertise the capabilities that the deployment requires is not invited. It
@@ -2072,15 +2090,17 @@ public class JitsiMeetConferenceImpl
         return participants.size();
     }
 
+    /**
+     * This is read for every conference when the metrics are updated, so it does not acquire {@link #participantLock}:
+     * a single busy conference must not delay the metrics and stats of the whole instance. The {@link #participants}
+     * map is concurrent, so the result is at worst slightly out of date.
+     */
     @Override
     public long getVisitorCount()
     {
-        synchronized (participantLock)
-        {
-            return participants.values().stream()
-                    .filter(p -> p.getChatMember().getRole() == MemberRole.VISITOR)
-                    .count();
-        }
+        return participants.values().stream()
+                .filter(p -> p.getChatMember().getRole() == MemberRole.VISITOR)
+                .count();
     }
 
     public Map<Bridge, ConferenceBridgeProperties> getBridges()

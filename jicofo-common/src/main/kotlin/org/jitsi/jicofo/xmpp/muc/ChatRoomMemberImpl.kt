@@ -311,7 +311,7 @@ class ChatRoomMemberImpl(
         }
     }
 
-    private val featureDiscoveryResult: FeatureDiscoveryResult by lazy {
+    private val featureDiscovery: Lazy<FeatureDiscoveryResult> = lazy {
         val result = chatRoom.xmppProvider.discoverFeatures(occupantJid)
         // Update the stats once when the features are discovered.
         capsNodeVer?.let {
@@ -320,9 +320,13 @@ class ChatRoomMemberImpl(
 
         result
     }
+    private val featureDiscoveryResult: FeatureDiscoveryResult by featureDiscovery
 
     override val features: Set<Features>
         get() = featureDiscoveryResult.features
+
+    override val featuresReady: Boolean
+        get() = featureDiscovery.isInitialized()
 
     override val featuresDiscovered: Boolean
         get() = featureDiscoveryResult.discovered
