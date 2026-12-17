@@ -39,6 +39,8 @@ import org.jivesoftware.smackx.disco.ServiceDiscoveryManager
 import org.jxmpp.jid.DomainBareJid
 import org.jxmpp.jid.EntityBareJid
 import org.jxmpp.jid.EntityFullJid
+import java.net.InetAddress
+import java.net.UnknownHostException
 import java.security.cert.X509Certificate
 import java.util.concurrent.CopyOnWriteArraySet
 import java.util.concurrent.ScheduledFuture
@@ -335,37 +337,77 @@ class XmppProvider(val config: XmppConnectionConfig, parentLogger: Logger) {
     data class Component(val type: String, val address: String)
 }
 
+/**
+ * Select the Smack security mode for a connection to [hostname].
+ *
+ * When [useTls] is set, TLS is required, unless [hostname] is a loopback host (see [isLoopbackHost]). If TLS is
+ * required and the server does not offer STARTTLS, the connection fails before authentication. For a loopback host,
+ * TLS is used if the server offers it.
+ */
+internal fun securityMode(
+    useTls: Boolean,
+    hostname: String,
+    isLoopback: (String) -> Boolean = ::isLoopbackHost
+): ConnectionConfiguration.SecurityMode = when {
+    !useTls -> ConnectionConfiguration.SecurityMode.disabled
+    isLoopback(hostname) -> ConnectionConfiguration.SecurityMode.ifpossible
+    else -> ConnectionConfiguration.SecurityMode.required
+}
+
+private val ipv4Literal = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+/**
+ * Whether [hostname] is "localhost" or a literal loopback IP address (for example 127.0.0.1 or ::1). No DNS lookup is
+ * made, because Smack resolves the name again for each connection, and the result can change. Any other name is not
+ * treated as loopback, even if it resolves to a loopback address.
+ */
+internal fun isLoopbackHost(hostname: String): Boolean {
+    val host = hostname.removeSuffix(".")
+    if (host.equals("localhost", ignoreCase = true)) {
+        return true
+    }
+    if (!host.contains(':') && !ipv4Literal.matches(host)) {
+        return false
+    }
+    return try {
+        InetAddress.getByName(host).isLoopbackAddress
+    } catch (e: UnknownHostException) {
+        false
+    }
+}
+
+/** Create the Smack [XMPPTCPConnectionConfiguration] based on the specified config. */
+internal fun createConnectionConfiguration(
+    config: XmppConnectionConfig,
+    logger: Logger
+): XMPPTCPConnectionConfiguration = XMPPTCPConnectionConfiguration.builder().apply {
+    setHost(config.hostname)
+    setPort(config.port)
+    setXmppDomain(config.domain)
+    if (PacketDebugger.isEnabled()) {
+        // If XMPP debug logging is enabled, insert our debugger.
+        setDebuggerFactory { PacketDebugger(it, config.name) }
+    }
+    val securityMode = securityMode(config.useTls, config.hostname)
+    logger.info("Using TLS security mode $securityMode for ${config.hostname}:${config.port}")
+    setSecurityMode(securityMode)
+    if (config.password == null) {
+        performSaslAnonymousAuthentication()
+    }
+    if (config.disableCertificateVerification) {
+        logger.warn("Disabling TLS certificate verification!")
+        setCustomX509TrustManager(object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        })
+        setHostnameVerifier { _, _ -> true }
+    }
+}.build()
+
 /** Create the Smack [AbstractXMPPConnection] based on the specified config. */
 private fun createXmppConnection(config: XmppConnectionConfig, logger: Logger): AbstractXMPPConnection {
-    val connConfig = XMPPTCPConnectionConfiguration.builder().apply {
-        setHost(config.hostname)
-        setPort(config.port)
-        setXmppDomain(config.domain)
-        if (PacketDebugger.isEnabled()) {
-            // If XMPP debug logging is enabled, insert our debugger.
-            setDebuggerFactory { PacketDebugger(it, config.name) }
-        }
-        if (!config.useTls) {
-            setSecurityMode(ConnectionConfiguration.SecurityMode.disabled)
-        } else {
-            /* TODO - make this required except on localhost. */
-            setSecurityMode(ConnectionConfiguration.SecurityMode.ifpossible)
-        }
-        if (config.password == null) {
-            performSaslAnonymousAuthentication()
-        }
-        if (config.disableCertificateVerification) {
-            logger.warn("Disabling TLS certificate verification!")
-            setCustomX509TrustManager(object : X509TrustManager {
-                override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) {}
-                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-            })
-            setHostnameVerifier { _, _ -> true }
-        }
-    }
-
-    val connection = XMPPTCPConnection(connConfig.build())
+    val connection = XMPPTCPConnection(createConnectionConfiguration(config, logger))
     logger.info("Stream management enabled: ${config.useStreamManagement}")
     connection.setUseStreamManagement(config.useStreamManagement)
     connection.setUseStreamManagementResumption(config.useStreamManagement)
