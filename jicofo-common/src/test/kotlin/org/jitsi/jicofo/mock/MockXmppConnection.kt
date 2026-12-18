@@ -28,7 +28,14 @@ open class MockXmppConnection {
         every { createStanzaCollectorAndSend(any()) } answers {
             val request = arg<IQ>(0)
             mockk(relaxed = true) {
-                every { nextResult<IQ>() } answers { handleIq(request) }
+                // nextResult() is generic, so give MockK its return type. Without the hint, MockK takes the type from
+                // the message of a ClassCastException. Once the JIT has compiled the cast, the JVM can throw it without
+                // a message (OmitStackTraceInFastThrow). The recording then fails, and the stubs of every mock called
+                // later on the same thread return relaxed default values.
+                every {
+                    hint(IQ::class)
+                    nextResult<IQ>()
+                } answers { handleIq(request) }
             }
         }
 
