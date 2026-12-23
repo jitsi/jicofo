@@ -29,5 +29,16 @@ class BridgeMetrics {
             "Total number of times a bridge was considered overloaded for a conference because the conference had " +
                 "reached max-bridge-participants-per-interval on it."
         )
+        val selectedOtherRegionInGroup = metricsContainer.registerCounter(
+            "bridge_selection_other_region_in_group",
+            "Total number of times a bridge was selected for a participant in a region different from the " +
+                "participant's region, but in the participant's region group.",
+            labelNames = listOf("participant_region", "bridge_region")
+        )
+        val selectedOutsideRegionGroup = metricsContainer.registerCounter(
+            "bridge_selection_outside_region_group",
+            "Total number of times a bridge was selected for a participant outside the participant's region group.",
+            labelNames = listOf("participant_region", "bridge_region")
+        )
     }
 }

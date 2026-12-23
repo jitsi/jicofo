@@ -29,6 +29,8 @@ import org.jitsi.jicofo.bridge.Regions.UsWest
 import org.jitsi.jicofo.bridge.StressLevels.High
 import org.jitsi.jicofo.bridge.StressLevels.Low
 import org.jitsi.jicofo.bridge.StressLevels.Medium
+import org.jitsi.metrics.CounterMetric
+import org.jxmpp.jid.impl.JidCreate
 
 class RegionBasedSelectionTest : ShouldSpec() {
     override fun isolationMode(): IsolationMode = IsolationMode.InstancePerLeaf
@@ -158,7 +160,130 @@ class RegionBasedSelectionTest : ShouldSpec() {
                 }
             }
         }
+        context("Metrics for a bridge outside the participant's region") {
+            withNewConfig(regionGroupsConfig) {
+                with(RegionBasedBridgeSelectionStrategy()) {
+                    should("count a bridge in another region of the region group") {
+                        val inGroup = MetricDelta(BridgeMetrics.selectedOtherRegionInGroup, UsWest, UsEast.region)
+                        val outside = MetricDelta(BridgeMetrics.selectedOutsideRegionGroup, UsWest, UsEast.region)
+                        select(
+                            participantRegion = UsWest,
+                            bridges = bridgesList.filterNot { it.region == UsWest.region }
+                        ) shouldBe bridges[UsEast][Low]
+                        inGroup.delta() shouldBe 1
+                        outside.delta() shouldBe 0
+                    }
+                    should("count a bridge outside the region group") {
+                        val inGroup = MetricDelta(BridgeMetrics.selectedOtherRegionInGroup, UsWest, EuWest.region)
+                        val outside = MetricDelta(BridgeMetrics.selectedOutsideRegionGroup, UsWest, EuWest.region)
+                        select(participantRegion = UsWest, bridges = listOf(bridges[EuWest][Low])) shouldBe
+                            bridges[EuWest][Low]
+                        inGroup.delta() shouldBe 0
+                        outside.delta() shouldBe 1
+                    }
+                    should("count a bridge that the conference already uses") {
+                        val outside = MetricDelta(BridgeMetrics.selectedOutsideRegionGroup, UsWest, EuWest.region)
+                        val conferenceBridges = mapOf(bridges[EuWest][Low] to ConferenceBridgeProperties(1))
+                        // With multiple bridges allowed.
+                        select(
+                            listOf(bridges[EuWest][Low]),
+                            conferenceBridges,
+                            ParticipantProperties(UsWest.region),
+                            true
+                        )
+                            .shouldBe(bridges[EuWest][Low])
+                        // With a single bridge, the strategy keeps the existing bridge.
+                        select(
+                            bridgesList,
+                            conferenceBridges,
+                            ParticipantProperties(UsWest.region),
+                            false
+                        ) shouldBe bridges[EuWest][Low]
+                        outside.delta() shouldBe 2
+                    }
+                    should("use the label 'other' for a region that jicofo does not know") {
+                        val other = MetricDelta(
+                            BridgeMetrics.selectedOutsideRegionGroup,
+                            BridgeSelectionStrategy.OTHER_REGION,
+                            EuWest.region
+                        )
+                        // ApSouth is not in a region group, it is not the local region, and no bridge reported it.
+                        select(participantRegion = ApSouth, bridges = listOf(bridges[EuWest][Low]))
+                        select(bridges[EuWest][Low], "made-up-region")
+                        other.delta() shouldBe 2
+                    }
+                    should("not count a bridge in the participant's region, or a participant with no region") {
+                        val labels = Regions.values().map { it.region } + BridgeSelectionStrategy.OTHER_REGION
+                        val all = labels.flatMap { p ->
+                            Regions.values().flatMap { b ->
+                                listOf(
+                                    MetricDelta(BridgeMetrics.selectedOtherRegionInGroup, p, b.region),
+                                    MetricDelta(BridgeMetrics.selectedOutsideRegionGroup, p, b.region)
+                                )
+                            }
+                        }
+                        select(participantRegion = EuWest) shouldBe bridges[EuWest][Low]
+                        select(participantRegion = null, bridges = listOf(bridges[EuWest][Low]))
+                        all.sumOf { it.delta() } shouldBe 0
+                    }
+                }
+            }
+            withNewConfig(visitorConfig) {
+                should("count one selection with VisitorSelectionStrategy") {
+                    val outside = MetricDelta(BridgeMetrics.selectedOutsideRegionGroup, UsWest, EuWest.region)
+                    VisitorSelectionStrategy().select(
+                        listOf(bridges[EuWest][Low]),
+                        emptyMap(),
+                        ParticipantProperties(UsWest.region, visitor = true),
+                        true
+                    ) shouldBe bridges[EuWest][Low]
+                    outside.delta() shouldBe 1
+                }
+            }
+        }
+        context("The label of the participant region") {
+            withNewConfig(regionGroupsConfig) {
+                should("keep the regions of the region groups") {
+                    BridgeSelectionStrategy.participantRegionLabel(UsWest.region) shouldBe UsWest.region
+                    BridgeSelectionStrategy.participantRegionLabel(EuCentral.region) shouldBe EuCentral.region
+                }
+                should("keep a region that a bridge reported, also after the bridge is gone") {
+                    val region = "region-reported-by-a-bridge"
+                    BridgeSelectionStrategy.participantRegionLabel(region) shouldBe BridgeSelectionStrategy.OTHER_REGION
+                    Bridge(JidCreate.from("bridge")).setStats(region = region)
+                    BridgeSelectionStrategy.participantRegionLabel(region) shouldBe region
+                }
+                should("replace any other region") {
+                    BridgeSelectionStrategy.participantRegionLabel(ApSouth.region) shouldBe
+                        BridgeSelectionStrategy.OTHER_REGION
+                    BridgeSelectionStrategy.participantRegionLabel("x".repeat(1000)) shouldBe
+                        BridgeSelectionStrategy.OTHER_REGION
+                }
+            }
+            withNewConfig("jicofo.local-region = ${ApSouth.region}") {
+                should("keep the local region") {
+                    BridgeSelectionStrategy.participantRegionLabel(ApSouth.region) shouldBe ApSouth.region
+                }
+            }
+        }
     }
+
+    private fun BridgeSelectionStrategy.select(bridge: Bridge, participantRegion: String) =
+        select(listOf(bridge), emptyMap(), ParticipantProperties(participantRegion), true)
+}
+
+/** Reads the change of a labeled counter since this object was created. */
+private class MetricDelta(
+    private val metric: CounterMetric,
+    private val labels: List<String>
+) {
+    constructor(metric: CounterMetric, participantRegion: Regions, bridgeRegion: String) :
+        this(metric, listOf(participantRegion.region, bridgeRegion))
+    constructor(metric: CounterMetric, participantRegion: String, bridgeRegion: String) :
+        this(metric, listOf(participantRegion, bridgeRegion))
+
+    private val start = metric.get(labels)
+    fun delta() = metric.get(labels) - start
 }
 
 private const val MAX_BP = 10
@@ -171,6 +296,13 @@ val regionGroupsConfig = """
        [ "${EuCentral.region}", "${EuWest.region}" ],
     ]
     $MAX_BP_CONFIG
+""".trimIndent()
+
+private val visitorConfig = """
+    $regionGroupsConfig
+    jicofo.bridge.selection-strategy=VisitorSelectionStrategy
+    jicofo.bridge.visitor-selection-strategy=RegionBasedBridgeSelectionStrategy
+    jicofo.bridge.participant-selection-strategy=RegionBasedBridgeSelectionStrategy
 """.trimIndent()
 
 private fun mockBridge(r: Regions, s: StressLevels) = mockk<Bridge> {
