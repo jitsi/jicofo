@@ -28,6 +28,7 @@ import org.jxmpp.jid.Jid
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -216,6 +217,7 @@ class Bridge @JvmOverloads internal constructor(
         val region = stats.getValueAsString(ColibriStatsExtension.REGION)
         if (region != null) {
             this.region = region
+            reportedRegions.add(region)
         }
         val relayId = stats.getValueAsString(ColibriStatsExtension.RELAY_ID)
         if (relayId != null) {
@@ -357,6 +359,14 @@ class Bridge @JvmOverloads internal constructor(
         }
 
     companion object {
+        /**
+         * The regions that any bridge has reported since jicofo started. The bridges set these values, so the set
+         * stays small. A region stays in the set when its bridges go away.
+         */
+        private val reportedRegions: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+        /** Whether a bridge has reported [region] since jicofo started. */
+        fun isReportedRegion(region: String) = region in reportedRegions
 
         /**
          * Returns a negative number if b1 is more able to serve conferences than b2. The computation is based on the

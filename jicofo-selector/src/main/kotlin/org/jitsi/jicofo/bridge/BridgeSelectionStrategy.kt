@@ -15,6 +15,7 @@
  */
 package org.jitsi.jicofo.bridge
 
+import org.jitsi.jicofo.JicofoConfig
 import org.jitsi.utils.logging2.Logger
 import org.jitsi.utils.logging2.createLogger
 import org.jitsi.jicofo.bridge.BridgeConfig.Companion.config as config
@@ -43,6 +44,17 @@ abstract class BridgeSelectionStrategy {
         allowMultiBridge: Boolean
     ): Bridge? {
         logRateLimitedBridges(conferenceBridges)
+        return doSelectAndLog(bridges, conferenceBridges, participantProperties, allowMultiBridge)?.also {
+            countRegionMismatch(it, participantProperties.region)
+        }
+    }
+
+    private fun doSelectAndLog(
+        bridges: List<Bridge>,
+        conferenceBridges: Map<Bridge, ConferenceBridgeProperties>,
+        participantProperties: ParticipantProperties,
+        allowMultiBridge: Boolean
+    ): Bridge? {
         return if (conferenceBridges.isEmpty()) {
             val bridge = doSelect(bridges, conferenceBridges, participantProperties)
             if (bridge != null) {
@@ -360,5 +372,44 @@ abstract class BridgeSelectionStrategy {
                     }
             )
         }
+    }
+
+    /**
+     * Count the selection of a bridge in a region different from the participant's region. A bridge in another region
+     * of the participant's region group counts in [BridgeMetrics.selectedOtherRegionInGroup], and a bridge outside the
+     * region group counts in [BridgeMetrics.selectedOutsideRegionGroup]. A participant or a bridge with no region is
+     * not counted.
+     */
+    private fun countRegionMismatch(bridge: Bridge, participantRegion: String?) {
+        if (participantRegion == null) return
+        val bridgeRegion = bridge.region ?: return
+        if (participantRegion == bridgeRegion) return
+
+        val labels = listOf(participantRegionLabel(participantRegion), bridgeRegion)
+        if (config.getRegionGroup(participantRegion).contains(bridgeRegion)) {
+            BridgeMetrics.selectedOtherRegionInGroup.inc(labels)
+        } else {
+            BridgeMetrics.selectedOutsideRegionGroup.inc(labels)
+        }
+    }
+
+    companion object {
+        /** The label for a participant region that jicofo does not know. */
+        const val OTHER_REGION = "other"
+
+        /**
+         * The participant's region comes from the client, so use it as a metric label only if it is a region that
+         * jicofo knows: a region in the configured region groups, the local region, or a region that a bridge reported
+         * (also when that bridge is gone). Otherwise, use [OTHER_REGION]. This keeps the number of time series bounded.
+         */
+        internal fun participantRegionLabel(participantRegion: String): String =
+            if (participantRegion in config.regionGroups ||
+                participantRegion == JicofoConfig.config.localRegion() ||
+                Bridge.isReportedRegion(participantRegion)
+            ) {
+                participantRegion
+            } else {
+                OTHER_REGION
+            }
     }
 }
